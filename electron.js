@@ -260,6 +260,12 @@ async function createWindow() {
     event.preventDefault();
   });
 
+  try {
+    await mainWindow.webContents.session.clearCache();
+  } catch (e) {
+    console.warn("Could not clear Electron cache:", e.message);
+  }
+
   const buildIndex = path.join(__dirname, "build", "index.html");
   if (fs.existsSync(buildIndex)) {
     try {
