@@ -23,9 +23,9 @@ function focusWidgetWindow() {
   mainWindow.focus();
 }
 
-function storeAndBroadcastAuth(payload) {
+function persistAuthPayload(payload) {
   const user = payload?.user;
-  if (!payload?.token || !user || !(user.employeeId || user._id)) return;
+  if (!payload?.token || !user || !(user.employeeId || user._id)) return null;
   const normalized = {
     token: payload.token,
     user: { ...user, employeeName: user.employeeName || "" },
@@ -39,6 +39,12 @@ function storeAndBroadcastAuth(payload) {
   } catch (error) {
     console.warn("Could not persist synced staff login:", error.message);
   }
+  return normalized;
+}
+
+function storeAndBroadcastAuth(payload) {
+  const normalized = persistAuthPayload(payload);
+  if (!normalized) return;
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send("auth-sync", normalized);
     focusWidgetWindow();
@@ -63,7 +69,7 @@ function handleWidgetProtocol(rawUrl) {
         return;
       }
       const requestVersion = ++latestSyncRequest;
-      const request = http.get(
+      const request = https.get(
         `https://pmsbackend.pixelmindsolutions.com/login-sync/pending/${syncId}`,
         (response) => {
           let body = "";
@@ -141,7 +147,7 @@ function startFallbackServer() {
       let reqPath;
       try {
         reqPath = decodeURIComponent(
-          new URL(req.url, " https://pmsbackend.pixelmindsolutions.com/").pathname,
+          new URL(req.url, "http://127.0.0.1").pathname,
         );
       } catch (_) {
         res.writeHead(400);
@@ -201,8 +207,8 @@ function startFallbackServer() {
       }
     });
 
-    // Listen on dynamic port 0 (OS allocates free port, NO EADDRINUSE conflict ever!)
-    fallbackServer.listen(0, () => {
+    // Listen on dynamic port 0 on loopback (no EADDRINUSE or firewall prompt)
+    fallbackServer.listen(0, "127.0.0.1", () => {
       const assignedPort = fallbackServer.address().port;
       resolve(assignedPort);
     });
@@ -257,8 +263,8 @@ async function createWindow() {
   const buildIndex = path.join(__dirname, "build", "index.html");
   if (fs.existsSync(buildIndex)) {
     try {
-      const port = await startFallbackServer();
-      await mainWindow.loadURL(`https://crmstaff.pixelmindsolutions.com/punch-widget`);
+      await startFallbackServer();
+      await mainWindow.loadURL("https://crmstaff.pixelmindsolutions.com/punch-widget");
     } catch (e) {
       console.error("Fallback server error:", e);
       mainWindow
@@ -270,8 +276,8 @@ async function createWindow() {
       .loadURL("https://crmstaff.pixelmindsolutions.com/punch-widget")
       .catch(async () => {
         try {
-          const port = await startFallbackServer();
-          await mainWindow.loadURL(`https://crmstaff.pixelmindsolutions.com/punch-widget`);
+          await startFallbackServer();
+          await mainWindow.loadURL("https://crmstaff.pixelmindsolutions.com/punch-widget");
         } catch (e) {
           console.error("Fallback server error:", e);
         }
@@ -334,6 +340,11 @@ if (!gotTheLock) {
       }
     } catch (_) {}
     return null;
+  });
+
+  ipcMain.handle("set-persisted-auth", (_event, payload) => {
+    const normalized = persistAuthPayload(payload);
+    return !!normalized;
   });
 
   ipcMain.handle("clear-persisted-auth", () => {

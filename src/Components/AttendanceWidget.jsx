@@ -721,6 +721,7 @@ const AttendanceWidget = ({
         try {
           const options = {
             method,
+            cache: "no-store",
             headers: {
               "Content-Type": "application/json",
               Authorization: `Bearer ${token}`,
@@ -914,10 +915,14 @@ const AttendanceWidget = ({
           const status = String(res.data.status || "").toLowerCase();
           // Delay should contain only actual idle time.
           // Lunch, tea, personal and other breaks must not be added.
+          const totalIdleSecondsNum = Number(res.data.totalIdleSeconds);
+          const totalIdleMinutesNum = Number(res.data.totalIdleTime);
           const totalIdle =
-            res.data.totalIdleSeconds !== undefined
-              ? Math.floor(Number(res.data.totalIdleSeconds) || 0)
-              : Math.floor((Number(res.data.totalIdleTime) || 0) * 60);
+            Number.isFinite(totalIdleSecondsNum) && totalIdleSecondsNum > 0
+              ? Math.floor(totalIdleSecondsNum)
+              : Number.isFinite(totalIdleMinutesNum) && totalIdleMinutesNum > 0
+                ? Math.floor(totalIdleMinutesNum * 60)
+                : 0;
 
           // Decide the idle state BEFORE touching the delay value.
           // If this widget already detected idle from real input and the
@@ -1964,22 +1969,48 @@ const AttendanceWidget = ({
     0,
   );
 
-  // Loads today's idle logs and this employee's existing delay requests.
+  // Loads today's idle logs (with fallback to all-sessions) and this employee's existing delay requests.
   const loadDelayRequestData = useCallback(async () => {
     if (!employeeId || !authToken) return;
     setDelayReqLoading(true);
     setDelayReqError("");
     try {
       const encodedId = encodeURIComponent(employeeId);
-      const [todayLogsRes, requestsRes] = await Promise.all([
-        apiCall("/work-session/delay-request/today"),
+      const [todayResult, requestsRes] = await Promise.all([
+        apiCall("/work-session/delay-request/today").catch((err) => ({
+          __error: err,
+        })),
         apiCall(`/work-session/delay-request/my/${encodedId}?limit=100`),
       ]);
-      if (!Array.isArray(todayLogsRes?.data)) {
-        throw new Error("Invalid response while loading today's delay logs");
+
+      const requests = Array.isArray(requestsRes?.data) ? requestsRes.data : [];
+      let sessions = [];
+
+      if (todayResult && !todayResult.__error && Array.isArray(todayResult.data)) {
+        sessions = groupDelayLogsBySession(todayResult.data);
       }
-      setDelayReqSessions(groupDelayLogsBySession(todayLogsRes.data));
-      setDelayReqList(Array.isArray(requestsRes?.data) ? requestsRes.data : []);
+
+      if (buildDelayGroups(sessions, requests).length === 0) {
+        try {
+          const sessionsRes = await apiCall(
+            `/work-session/all-sessions/${encodedId}`,
+          );
+          const fallbackSessions = Array.isArray(sessionsRes?.data?.sessions)
+            ? sessionsRes.data.sessions
+            : [];
+          if (buildDelayGroups(fallbackSessions, requests).length > 0) {
+            sessions = fallbackSessions;
+          } else if (sessions.length === 0) {
+            sessions = fallbackSessions;
+          }
+        } catch (fallbackErr) {
+          if (todayResult?.__error) throw todayResult.__error;
+          throw fallbackErr;
+        }
+      }
+
+      setDelayReqSessions(sessions);
+      setDelayReqList(requests);
       setDelayReqSummary(requestsRes?.summary || null);
     } catch (err) {
       setDelayReqError(err.message || "Unable to load delay data");

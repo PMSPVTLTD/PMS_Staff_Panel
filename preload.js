@@ -34,5 +34,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
     };
   },
   getPersistedAuth: () => ipcRenderer.invoke("get-persisted-auth"),
+  setPersistedAuth: (payload) => ipcRenderer.invoke("set-persisted-auth", payload),
   clearPersistedAuth: () => ipcRenderer.invoke("clear-persisted-auth"),
 });

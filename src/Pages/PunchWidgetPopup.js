@@ -96,15 +96,20 @@ const PunchWidgetPopup = () => {
 
       const data = await res.json();
       if (data.success && data.data?.token) {
-        const payload = JSON.stringify({
+        const authPayload = {
           token: data.data.token,
           user: data.data.staff,
           type: 'staff'
-        });
-        sessionStorage.setItem('staffDetails', payload);
+        };
+        const payload = JSON.stringify(authPayload);
         sessionStorage.setItem('staffDetails', payload);
         sessionStorage.setItem('token', data.data.token);
         sessionStorage.setItem('employeeId', data.data.staff.employeeId);
+        try {
+          localStorage.setItem('staffDetails', payload);
+        } catch (_) {}
+        await window.electronAPI?.setPersistedAuth?.(authPayload);
+        setAuthRevision((revision) => revision + 1);
         setIsAuth(true);
       } else {
         setLoginError(data.message || 'Login failed. Invalid Employee ID or password.');
