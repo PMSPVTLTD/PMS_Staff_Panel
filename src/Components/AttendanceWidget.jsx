@@ -1988,6 +1988,12 @@ const AttendanceWidget = ({
     }
   }, [apiCall, employeeId, authToken]);
 
+  useEffect(() => {
+    if (delayReqOpen && employeeId && authToken) {
+      loadDelayRequestData();
+    }
+  }, [delayReqOpen, employeeId, authToken, loadDelayRequestData]);
+
   const openDelayRequestPanel = () => {
     setDelayReqError("");
     setDelayReqSuccess("");
@@ -1996,7 +2002,6 @@ const AttendanceWidget = ({
     setDelayReqPickerOpen(false);
     setDelayReqCancelId(null);
     setDelayReqOpen(true);
-    loadDelayRequestData();
   };
 
   const closeDelayRequestPanel = () => {
